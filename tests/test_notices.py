@@ -150,3 +150,18 @@ def test_link_style():
     page = '<table><tr><td>Walk-in interview for Nurse</td><td><a href="/a.pdf">View</a></td></tr></table><a href="/b.pdf">Advt 3 recruitment of clerks</a>'
     st = {x["url"][-5:]: x["style"] for x in notices.job_links(page, "https://x.gov.in/")}
     assert st == {"a.pdf": "table row", "b.pdf": "link"}
+
+
+def test_dates_skip_interview_age_and_edit_window():
+    f = notices.facts("Advt", "Notice dated 03.12.2026. Walk-in interview on 20.12.2026. Age as on 01.01.2027. Edit window up to 29.12.2026. "
+                      "Last date for receipt of applications is 18 December 2026.", with_posts=False)
+    assert (f["notice_date"], f["last_date"]) == ("2026-12-03", "2026-12-18")
+    f = notices.facts("Advt", "Pay as per DOPT OM of 17.06.2010. Applications up to 10.01.2027", with_posts=False)
+    assert f["notice_date"] is None
+
+
+def test_more_other_kinds():
+    t = "Applications are invited for the posts. How to apply is given below. Qualification: M.Sc. Age limit 35 years. Pay level 6. " * 2
+    for title in ("Extension of last date for the post of Clerk", "Trade test schedule for the posts", "Application form for the post of Nurse"):
+        assert notices.judge(t, title)[0] == "other", title
+    assert notices.judge(t, "Advertisement for the post of Nurse")[0] == "advert"

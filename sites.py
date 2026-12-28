@@ -178,7 +178,15 @@ def read_notice(site, url, title, inner=False):
         text, by, why = read_pdf(data, title)
         kind, sig = notices.judge(text, title)
         return {**out, "kind": kind, "read_by": by, "ocr_why": why, "signals": sig, "text": text, "ext": "pdf"}
-    if data[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"\x89PNG", b"Rar!") or data[:3] == b"\xff\xd8\xff":
+    if data[:4] == b"\x89PNG" or data[:3] == b"\xff\xd8\xff":            # a notice that is a picture
+        with OCR:
+            try:
+                text = tool(["tesseract", "-", "-", "-l", ocr_langs(data), "--psm", "3"], data, 150).decode("utf-8", "replace")
+            except subprocess.TimeoutExpired:
+                text = ""
+        kind, sig = notices.judge(text, title)
+        return {**out, "kind": kind, "read_by": "ocr", "ocr_why": "image file", "signals": sig, "text": text, "ext": "png" if data[:1] == b"\x89" else "jpg"}
+    if data[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"Rar!"):
         ext = {b"PK": "zip", b"\xd0\xcf": "doc", b"\x89P": "png", b"Ra": "rar"}.get(data[:2], "jpg")
         return {**out, "kind": "unreadable", "read_by": f"not read ({ext} file)", "signals": [], "text": "", "ext": ext}
     text, files = html_text(data, ctype)

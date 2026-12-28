@@ -12,7 +12,7 @@ JOB = re.compile(
     r"ஆட்சேர்ப்பு|ભરતી|ನೇಮಕಾತಿ|నియామక|നിയമന|ਭਰਤੀ|ନିଯୁକ୍ତି", re.I)
 NOT_JOB = re.compile(
     r"admission|dealer|counsell?ing|fraudulent|inaugurat|advertise with|\bresults?\b|syllabus|answer ?key|admit card|hall ticket|merit list|"
-    r"interview dates?|document verification|re-?medical|select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
+    r"interview dates?|document verification|verification|re-?medical|trade test|extension of|extended|re-?schedul|revised (date|schedule)|application form (for|of)|exam(ination)? rules|gazette|select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
     r"invit\w* (e-?)?bids?|bids? for|hiring of (office|vehicle|taxi|cab|car|premises|building|accommodation)|cut[- ]?off|exam(ination)? (date|centre|schedule)|corrigendum|cancel|postpone|amendment|deficien|proceedings|user manual|guideline|"
     r"परिणाम|निविदा|प्रवेश पत्र|भर्ती नियम", re.I)
 NAV = re.compile(
@@ -101,7 +101,7 @@ def judge(text, title="", html=False):
         return "advert", sig
     if not html and "apply" in sig and len(sig) >= 4 and JOB.search(title):
         return "advert", sig
-    if "posts" in sig and "apply" in sig and STRONG_TITLE.search(title):
+    if "apply" in sig and STRONG_TITLE.search(title) and (("posts" in sig) or len(sig) >= 2):
         return "advert", sig
     return "other", sig
 
@@ -215,8 +215,13 @@ WALKIN = re.compile(r"walk[- ]?in[- ]?(?:interview|selection|test)?|वॉक[- 
 ADVT = re.compile(r"(?:advt\.?|advertisement|adv\.|notification|विज्ञापन)\s*(?:no|number|nos|संख्या|सं|क्रमांक)\s*[.:\-–]*\s*([A-Za-z0-9][\w./()&-]{1,45})", re.I)
 
 
-def _after(rx, text, span):
+NOT_DEADLINE = re.compile(r"\b(edit|correction|modif\w*|window|fee|interview|walk|age|as on|exam|test|result)\b[^.]{0,8}$", re.I)
+
+
+def _after(rx, text, span, skip=None):
     for m in rx.finditer(text):
+        if skip and skip.search(text[max(0, m.start() - 16):m.start()]):
+            continue
         near = dates(text[m.end():m.end() + span])
         if near:
             return near[0][1].isoformat()
@@ -226,7 +231,7 @@ def _after(rx, text, span):
 def facts(title, text, with_posts=True):
     both = squash(title) + " \n " + squash(text)[:20000]
     no = next((m[1].rstrip(".-/(,") for m in ADVT.finditer(both) if re.search(r"\d", m[1])), None)
-    out = {**(posts(title, text) if with_posts else {}), "advert_no": no, "last_date": _after(LAST, both, 110)}
+    out = {**(posts(title, text) if with_posts else {}), "advert_no": no, "last_date": _after(LAST, both, 110, NOT_DEADLINE)}
     row = ROW_DATES.search(squash(title))
     if row and len(ds := dates(" ".join(row.groups()))) == 2 and ds[0][1] <= ds[1][1]:
         out["listed_from"], out["listed_until"] = (d.isoformat() for _, d in ds)
@@ -255,6 +260,7 @@ def scripts(text):
     return {k: round(v / n, 2) for k, v in sorted(c.items(), key=lambda t: -t[1]) if n and v / n >= 0.05}
 
 
+NOT_NOTICE_DATE = re.compile(r"interview|walk[- ]?in|last|closing|age|as on|exam|test|before|upto|till|from|opens?|start", re.I)
 DATED = re.compile(r"\b(?:dated?|dt\.?|date of (?:issue|publication))\b\W{0,5}|दिनांक\W{0,4}|दिनाँक\W{0,4}", re.I)
 
 
@@ -263,11 +269,13 @@ def notice_date(title, text, facts_out):
     if facts_out.get("listed_from"):
         return facts_out["listed_from"], "listing"
     body = squash(text)[:900]
-    m = DATED.search(body)
-    if m and (d := dates(body[m.end():m.end() + 40])):
-        return d[0][1].isoformat(), "text"
-    for src, body in (("title", squash(title)), ("text", body)):
-        d = dates(body)
+    ok = lambda d: d.year >= 2015 and d.isoformat() not in (facts_out.get("last_date"), facts_out.get("last_date_raw"))
+    for m in DATED.finditer(body):
+        d = [v for _, v in dates(body[m.end():m.end() + 40]) if ok(v)]
         if d:
-            return d[0][1].isoformat(), src
+            return d[0].isoformat(), "text"
+    for src, b in (("title", squash(title)), ("text", body)):
+        for pos, v in dates(b):
+            if ok(v) and not NOT_NOTICE_DATE.search(b[max(0, pos - 40):pos]):
+                return v.isoformat(), src
     return None, None
