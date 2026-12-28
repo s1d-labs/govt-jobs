@@ -177,3 +177,8 @@ def test_blank_form_links_and_more_kinds():
     assert notices.judge(t, "Indian Air Force invites online application for Agniveervayu intake 01/2026")[0] == "advert"
     for title in ("Temporary appointment order for the post of Clerk", "NCISM NEET Advertisement(English)", "पदभरती सुधारित वेळापत्रक"):
         assert notices.judge(t, title)[0] == "other", title
+
+
+def test_date_separators_and_digits():
+    assert [d.isoformat() for _, d in notices.dates("நாள் - 23:12.2026")] == ["2026-12-23"]
+    assert [d.isoformat() for _, d in notices.dates("दिनांक ०५.१२.२०२६")] == ["2026-12-05"]

@@ -117,7 +117,7 @@ def garbled(text):
 
 
 # --- facts -----------------------------------------------------------------------------------------------------------------------
-DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+DIGITS = str.maketrans("०१२३४५६७८९০১২৩৪৫৬৭৮৯੦੧੨੩੪੫੬੭੮੯૦૧૨૩૪૫૬૭૮૯୦୧୨୩୪୫୬୭୮୯௦௧௨௩௪௫௬௭௮௯౦౧౨౩౪౫౬౭౮౯೦೧೨೩೪೫೬೭೮೯൦൧൨൩൪൫൬൭൮൯", "0123456789" * 9)
 WORD_N = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
 _N = r"(?P<n>\d{1,2},\d{3}|\d{1,5}|" + "|".join(WORD_N) + r")"
 _GAP = r"\s*(?:\(\s*\w+\s*\)\s*)?(?:nos?\.?\s*)?"
@@ -197,7 +197,7 @@ def posts(title, text):
 
 MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 _MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
-DATE = re.compile(r"(?<!\d)(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(20\d\d|\d\d)(?!\d)|(?<!\d)(\d{1,2})\s*(?:st|nd|rd|th)?\s*(?:day of\s*)?[ .,-]*" + _MON +
+DATE = re.compile(r"(?<!\d)(\d{1,2})\s*[./:-]\s*(\d{1,2})\s*[./:-]\s*(20\d\d|\d\d)(?!\d)|(?<!\d)(\d{1,2})\s*(?:st|nd|rd|th)?\s*(?:day of\s*)?[ .,-]*" + _MON +
                   r"[ .,'-]*(20\d\d)|\b" + _MON + r"\s*(\d{1,2})\s*(?:st|nd|rd|th)?[ ,]+(20\d\d)", re.I)
 
 
