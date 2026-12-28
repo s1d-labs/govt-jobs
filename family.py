@@ -44,7 +44,7 @@ def site_items(limit=FIRST_BATCH, proxy=False, js=False):
     for s in sites:
         parts = max(1, -(-s["links"] // PER_ITEM))
         for n in range(parts):
-            out.append((n, {"key": f"r{ROUND}-{s['host']}" + (f"-{n + 1}of{parts}" if parts > 1 else ""),
+            out.append((n, {"key": f"r{ROUND + (1 if js else 0)}-{s['host']}" + (f"-{n + 1}of{parts}" if parts > 1 else ""),
                             "payload": {"host": s["host"], "name": s["name"], "state": s["state"], "pages": s["pages"], "part": n, "parts": parts,
                                         **({"api": "employment_news"} if s["host"] == "employmentnews.gov.in" else {}),
                                         "expected": max(1, round(s["links"] / parts))}}))
