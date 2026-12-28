@@ -12,7 +12,7 @@ JOB = re.compile(
     r"ஆட்சேர்ப்பு|ભરતી|ನೇಮಕಾತಿ|నియామక|നിയമന|ਭਰਤੀ|ନିଯୁକ୍ତି", re.I)
 NOT_JOB = re.compile(
     r"admission|dealer|counsell?ing|fraudulent|inaugurat|advertise with|\bresults?\b|syllabus|answer ?key|admit card|hall ticket|merit list|"
-    r"appointment order|office order|\bneet\b|entrance|सुधारित|वेळापत्रक|शुद्धि?पत्र|संशोधित|पूरक|interview dates?|document verification|verification|re-?medical|trade test|extension of|extended|re-?schedul|revised (date|schedule)|application form (for|of)|exam(ination)? rules|gazette|select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
+    r"appointment order|office order|\bneet\b|entrance|सुधारित|वेळापत्रक|शुद्धि?पत्र|संशोधित|पूरक|interview dates?|document verification|verification|re-?medical|trade test|extension of|extended|re-?schedul|revised (date|schedule)|application form (for|of)|exam(ination)? rules|gazette|select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|promotion rules|service rules|eligible|"
     r"invit\w* (e-?)?bids?|bids? for|hiring of (office|vehicle|taxi|cab|car|premises|building|accommodation)|cut[- ]?off|exam(ination)? (date|centre|schedule)|corrigendum|cancel|postpone|amendment|deficien|proceedings|user manual|guideline|"
     r"परिणाम|निविदा|प्रवेश पत्र|भर्ती नियम", re.I)
 NAV = re.compile(
