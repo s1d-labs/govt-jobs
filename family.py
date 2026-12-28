@@ -26,9 +26,11 @@ PER_ITEM = 40        # notices per queue item, so that one item takes minutes, n
 FIRST_BATCH = [h for b in BATCHES[:ACTIVE] for h in b]
 # hosts whose server did not answer a GitHub runner abroad: their items go to the project that borrows an Indian proxy
 PROXY_HOSTS = set(json.loads((HERE / "proxy_hosts.json").read_text()))
+# sites whose list is built by script: read in a browser (and through the proxy, because the pool's runners abroad get no answer)
+JS_HOSTS = {"cgpolice.gov.in"}
 
 
-def site_items(limit=FIRST_BATCH, proxy=False):
+def site_items(limit=FIRST_BATCH, proxy=False, js=False):
     """One item per site, more for a site with many notices (each part takes its share of the links). The order is mixed by a hash of
     the host, so neighbours in the queue are on different servers and the first batch is a fair sample."""
     sites = json.loads((HERE / "sources.json").read_text())
@@ -37,13 +39,14 @@ def site_items(limit=FIRST_BATCH, proxy=False):
         assert len(sites) == len(limit), f"not in sources.json: {set(limit) - {s['host'] for s in sites}}"
     else:
         sites = sorted(sites, key=lambda s: hashlib.sha1(s["host"].encode()).hexdigest())[:limit]
-    sites = [s for s in sites if (s["host"] in PROXY_HOSTS) == proxy]
+    sites = [s for s in sites if (s["host"] in JS_HOSTS) == js and ((s["host"] in PROXY_HOSTS and s["host"] not in JS_HOSTS) == proxy or js)]
     out = []
     for s in sites:
         parts = max(1, -(-s["links"] // PER_ITEM))
         for n in range(parts):
             out.append((n, {"key": f"r{ROUND}-{s['host']}" + (f"-{n + 1}of{parts}" if parts > 1 else ""),
                             "payload": {"host": s["host"], "name": s["name"], "state": s["state"], "pages": s["pages"], "part": n, "parts": parts,
+                                        **({"api": "employment_news"} if s["host"] == "employmentnews.gov.in" else {}),
                                         "expected": max(1, round(s["links"] / parts))}}))
     return [i for _, i in sorted(out, key=lambda x: x[0])]
 
@@ -65,12 +68,23 @@ PROJECTS = [
         "title": "Job notices of sites that refuse runners abroad (through an Indian proxy)",
         "task": "sites",
         "target": "govt-jobs-sites-in",
-        "env": {},
+        "env": {"GIVE_UP": "6"},
         "probe": None,
         "unit_label": "site", "record_label": "notice",
         "proxy": "IN", "threads": 2, "delay_ms": 1000, "max_workers": 4,
         "items": site_items(FIRST_BATCH, proxy=True),
     }] if site_items(FIRST_BATCH, proxy=True) else []),
+    *([{
+        "name": f"{FAMILY}-sites-js",
+        "title": "Job notices of sites whose list is built by script (browser, Indian proxy)",
+        "task": "sites",
+        "target": "govt-jobs-sites-js",
+        "env": {"RENDER": "1", "GIVE_UP": "5"},
+        "probe": None,
+        "unit_label": "site", "record_label": "notice",
+        "proxy": "IN", "threads": 1, "delay_ms": 1000, "max_workers": 2,
+        "items": site_items(FIRST_BATCH, js=True),
+    }] if site_items(FIRST_BATCH, js=True) else []),
     {
         "name": f"{FAMILY}-keralapsc",
         "title": "Kerala PSC notifications (HTML table)",

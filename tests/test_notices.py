@@ -133,11 +133,11 @@ def test_sources_and_queue():
     hosts = [s["host"] for s in sites]
     assert len(hosts) == len(set(hosts)) > 1200
     assert all(s["pages"] and s["links"] > 0 for s in sites)
-    items = family.site_items(None) + family.site_items(None, proxy=True)
+    items = family.site_items(None) + family.site_items(None, proxy=True) + family.site_items(None, js=True)
     keys = [i["key"] for i in items]
     assert len(keys) == len(set(keys)) and max(map(len, keys)) <= 200
     assert {i["payload"]["host"] for i in items} == set(hosts)
-    first = family.site_items(family.FIRST_BATCH) + family.site_items(family.FIRST_BATCH, proxy=True)
+    first = family.site_items(family.FIRST_BATCH) + family.site_items(family.FIRST_BATCH, proxy=True) + family.site_items(family.FIRST_BATCH, js=True)
     assert {i["payload"]["host"] for i in first} == set(family.FIRST_BATCH)
     assert all(len(b) == 10 for b in family.BATCHES) and len({h for b in family.BATCHES for h in b}) == 100
 

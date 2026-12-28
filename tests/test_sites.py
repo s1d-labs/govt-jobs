@@ -51,3 +51,14 @@ def test_parts_share_the_links(monkeypatch):
 def test_a_dead_site_is_retried_then_listed(monkeypatch, attempts, status):
     hub, recs = run(monkeypatch, {}, attempts=attempts)
     assert not recs and (hub.failed if status == "failed" else hub.done) == ["k"]
+
+
+def test_employment_news_issues_become_records(monkeypatch):
+    api = json.dumps({"papers": {"data": [{"id": 1245, "title": "Issue no 37, 12 - 18 December 2026", "date": "2026-12-12", "readable": True}]}}).encode()
+    monkeypatch.setattr(sites.Site, "get", lambda self, url, cap, form=None: (url, api, "application/json"))
+    out = io.StringIO()
+    item = {"key": "k", "attempts": 1, "payload": {"host": "employmentnews.gov.in", "name": "Employment News", "api": "employment_news", "pages": []}}
+    hub = LocalHub(items=[item], out=out)
+    sites.work(hub)
+    recs = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert hub.done == ["k"] and recs[0]["record_id"] == "employmentnews.gov.in-issue-1245" and recs[0]["data"]["kind"] == "journal issue"

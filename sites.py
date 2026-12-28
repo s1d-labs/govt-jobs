@@ -18,6 +18,7 @@ import threading
 import time
 from collections import defaultdict
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 import lxml.etree
@@ -33,7 +34,7 @@ DEADLINE = time.time() + float(os.environ.get("SCRAPE_MAX_HOURS", "1")) * 3600 -
 MAX_NOTICES = int(os.environ.get("MAX_NOTICES", "0"))       # per item; 0 = all (a small number is for tests)
 UA = "Mozilla/5.0 (compatible; s1d-labs scraper; +https://github.com/s1d-labs) govt-jobs"
 MAX_FILE = 25_000_000
-GIVE_UP = 3                                                 # attempts at a site that gives nothing, then it goes on the failures list
+GIVE_UP = int(os.environ.get("GIVE_UP", "3"))                                                # attempts at a site that gives nothing, then it goes on the failures list
 STOP = stop_flag(install=False)
 CA = ca_bundle()
 OCR = threading.Semaphore(max(1, (os.cpu_count() or 2) - 1))
@@ -201,6 +202,33 @@ def read_notice(site, url, title, inner=False):
     return {**out, "kind": kind, "read_by": "html", "signals": sig, "text": text, "ext": "html"}
 
 
+def render_html(url):
+    """The page after its scripts ran (Chromium, through the pool's proxy when there is one). Installs the browser on first use."""
+    here = Path(__file__).resolve().parent
+    for attempt in (1, 2):
+        r = subprocess.run([sys.executable, str(here / "render.py"), url], capture_output=True, timeout=150, env=TOOL_ENV)
+        if r.returncode == 0 and r.stdout:
+            return r.stdout
+        if attempt == 1 and b"Executable doesn't exist" in r.stderr:
+            subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"], capture_output=True, timeout=600, check=True)
+            continue
+        raise NoAnswer("render failed: " + r.stderr.decode("utf-8", "replace").strip().splitlines()[-1][:90] if r.stderr.strip() else "render failed")
+    raise NoAnswer("render failed")
+
+
+def employment_news(hub, site, p):
+    """Employment News is a weekly journal: its API lists the issues (the adverts are inside each issue's PDF). One record per issue."""
+    stored = 0
+    for page in (1, 2, 3):
+        final, body, _ = site.get(f"https://employmentnews.gov.in/backend/api/archive-papers-api?lang=en&page={page}", 2_000_000)
+        for x in json.loads(body)["papers"]["data"]:
+            hub.record(f"employmentnews.gov.in-issue-{x['id']}", {"host": p["host"], "body": p["name"], "state": "All India", "kind": "journal issue", "title": x["title"],
+                                                                  "url": "https://employmentnews.gov.in/", "notice_date": x["date"], "issue_id": x["id"], "readable": x.get("readable"),
+                                                                  "note": "weekly journal; the adverts are inside the issue PDF"})
+            stored += 1
+    return stored
+
+
 def part_of(url, parts):
     return int(hashlib.sha1(url.encode()).hexdigest()[:8], 16) % parts
 
@@ -208,14 +236,19 @@ def part_of(url, parts):
 def do_item(hub, item):
     """(notices stored, adverts, why nothing) for one queue item."""
     p, site = item["payload"], Site(hub)
+    if p.get("api") == "employment_news":
+        return employment_news(hub, site, p), 0, ""
     links, why, opened = {}, [], 0
     for n, page in enumerate(p["pages"]):
         try:
             # a page is a URL, or {"url", "form"} for a list that the site's own script loads with a POST
             url, form = (page["url"], page["form"]) if isinstance(page, dict) else (page, None)
-            final, html, ctype = site.get(url, 8_000_000, form)
+            if p.get("render") or os.environ.get("RENDER"):
+                final, html, ctype = url, render_html(url), "text/html; charset=utf-8"
+            else:
+                final, html, ctype = site.get(url, 8_000_000, form)
             found = notices.job_links(notices.decode(html, ctype), final)
-        except (NoAnswer, lxml.etree.LxmlError, ValueError) as e:
+        except (NoAnswer, lxml.etree.LxmlError, ValueError, subprocess.TimeoutExpired) as e:
             why.append(f"{url}: {e}"[:120])
             continue
         opened += 1
