@@ -202,17 +202,44 @@ def read_notice(site, url, title, inner=False):
     return {**out, "kind": kind, "read_by": "html", "signals": sig, "text": text, "ext": "html"}
 
 
+RENDER_SRC = r'''
+import os
+import sys
+from urllib.parse import unquote, urlsplit
+
+from playwright.sync_api import sync_playwright
+
+url = sys.argv[1]
+opts = {"headless": True, "args": ["--no-sandbox"]}
+if os.environ.get("CHROME"):
+    opts["executable_path"] = os.environ["CHROME"]
+if os.environ.get("SCRAPE_PROXY"):
+    u = urlsplit(os.environ["SCRAPE_PROXY"])
+    opts["proxy"] = {"server": f"http://{u.hostname}:{u.port}", "username": unquote(u.username or ""), "password": unquote(u.password or "")}
+with sync_playwright() as p:
+    b = p.chromium.launch(**opts)
+    page = b.new_context(ignore_https_errors=True, locale="en-IN").new_page()
+    page.goto(url, timeout=60000, wait_until="domcontentloaded")
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:  # a page that never goes quiet is read as it is
+        pass
+    page.wait_for_timeout(2000)
+    sys.stdout.write(page.content())
+    b.close()
+'''
+
+
 def render_html(url):
     """The page after its scripts ran (Chromium, through the pool's proxy when there is one). Installs the browser on first use."""
-    here = Path(__file__).resolve().parent
     for attempt in (1, 2):
-        r = subprocess.run([sys.executable, str(here / "render.py"), url], capture_output=True, timeout=150, env=TOOL_ENV)
+        r = subprocess.run([sys.executable, "-c", RENDER_SRC, url], capture_output=True, timeout=150, env=TOOL_ENV)
         if r.returncode == 0 and r.stdout:
             return r.stdout
         if attempt == 1 and b"Executable doesn't exist" in r.stderr:
             subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"], capture_output=True, timeout=600, check=True)
             continue
-        raise NoAnswer("render failed: " + r.stderr.decode("utf-8", "replace").strip().splitlines()[-1][:90] if r.stderr.strip() else "render failed")
+        raise NoAnswer("render failed: " + (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["no output"])[-1][-110:])
     raise NoAnswer("render failed")
 
 
