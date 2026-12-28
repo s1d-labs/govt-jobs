@@ -239,7 +239,7 @@ def render_html(url):
         if attempt == 1 and b"Executable doesn't exist" in r.stderr:
             subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "chromium"], capture_output=True, timeout=600, check=True)
             continue
-        raise NoAnswer("render failed: " + (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["no output"])[-1][-110:])
+        raise NoAnswer("render failed: " + " | ".join((r.stderr.decode("utf-8", "replace").strip().splitlines() or ["no output"])[-3:])[-380:])
     raise NoAnswer("render failed")
 
 
@@ -276,7 +276,7 @@ def do_item(hub, item):
                 final, html, ctype = site.get(url, 8_000_000, form)
             found = notices.job_links(notices.decode(html, ctype), final)
         except (NoAnswer, lxml.etree.LxmlError, ValueError, subprocess.TimeoutExpired) as e:
-            why.append(f"{url}: {e}"[:120])
+            why.append(f"{url}: {e}"[:450])
             continue
         opened += 1
         if p.get("part", 0) == 0:
@@ -349,7 +349,7 @@ def run_item(hub, item):
     if not why:
         hub.complete([key], "done", fetched=n)
     elif item.get("attempts", 0) < GIVE_UP:
-        hub.complete([key], "failed", error=why[:200])
+        hub.complete([key], "failed", error=why[:450])
     else:
         hub.failure("site", p["host"], why, name=p["name"])
         hub.complete([key], "done", fetched=0)
