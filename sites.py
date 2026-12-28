@@ -158,7 +158,7 @@ def html_text(data, ctype=""):
     data = notices.decode(data, ctype)
     d = lxml.html.fromstring(data)
     files = [h for h in d.xpath("//iframe/@src|//embed/@src|//object/@data") if re.search(r"pdf|view|doc", h, re.I)]
-    files += [h for h in d.xpath("//a/@href") if re.search(r"\.pdf($|\?)", h, re.I)]
+    files += [h for h in d.xpath("//a/@href") if re.search(r"\.pdf($|\?)|/uploads?/|attachment|getfile|download", h, re.I) and not re.search(r"\.(jpe?g|png|gif|css|js|zip)($|\?)", h, re.I)]
     for x in d.xpath("//script|//style|//nav|//header|//footer|//select|//noscript"):
         x.drop_tree()
     text = d.text_content()
@@ -248,9 +248,10 @@ def do_item(hub, item):
             rec["file_url"] = r["file_url"]
         if urlsplit(r["file_url"]).hostname in site.unverified:
             rec["tls_unverified"] = True
+        if r["kind"] != "advert" and text:
+            rec.update(notices.facts(x["title"], r["text"], with_posts=False))
         if r["kind"] == "advert":
             rec.update(notices.facts(x["title"], r["text"]))
-            rec["notice_date"], rec["notice_date_from"] = notices.notice_date(x["title"], r["text"], rec)
             adverts += 1
             hub.metric("adverts")
             hub.metric("posts_found", int(rec["posts"] is not None))

@@ -61,6 +61,9 @@ def test_judge():
     assert notices.judge(ADVERT, "Staff Nurse Recruitment - List of Selected Candidates")[0] == "other"
     assert notices.judge(ADVERT, "Download Call Letter for Online Written Examination")[0] == "other"
     assert notices.judge("scan")[0] == "unreadable"
+    deputation = "Applications are invited for the posts on deputation basis. The vacancy circular says how to apply. " * 3
+    assert notices.judge(deputation, "Vacancy circular for filling up the posts on deputation")[0] == "advert"
+    assert notices.judge(deputation, "Interview dates for the post of Clerk")[0] == "other"
     assert notices.judge("The institute was founded in 1950 and teaches many subjects to students of the region. " * 3)[0] == "other"
 
 
@@ -80,6 +83,8 @@ def test_old_hindi_font_is_read_as_an_image():
     ("", "RECRUITMENT OF 450 VACANCIES OF CLERK IN PSPCL", 450),
     ("Filling 5 posts of Nurse Filling 5 posts of Nurse 22/12/2026", "", 5),
     ("", "Number of vacancies GDMO-03 posts", 3),
+    ("", "Name of post Engineer Vacancy 02 Nos. Qualification B.E.", 2),
+    ("", "Vacancy: 4 (Four) posts", 4),
     ("", "लेखापाल के स्वीकृत ०४ पद हेतु आवेदन", 4),
 ])
 def test_posts_stated(title, text, n):
@@ -114,6 +119,10 @@ def test_dates_and_number():
     f = notices.facts("Staff Nurse recruitment 22/12/2026 31/12/2026 View (245 KB)", "")
     assert (f["listed_from"], f["listed_until"], f["last_date"]) == ("2026-12-22", "2026-12-31", None)
     assert notices.dates("31/02/2026 and 45.13.2026") == []
+    f = notices.facts("Advt", "Dated 05-12-2026. Interview on 20.12.2026. Last day for submission is 15 January 2027.", with_posts=False)
+    assert (f["notice_date"], f["last_date"]) == ("2026-12-05", "2027-01-15")
+    f = notices.facts("Advt", "Dated: 05.12.2026. Last date: 28.02.2020", with_posts=False)
+    assert f["last_date"] is None and f["last_date_raw"] == "2020-02-28"
 
 
 def test_sources_and_queue():

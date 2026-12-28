@@ -12,7 +12,7 @@ JOB = re.compile(
     r"ஆட்சேர்ப்பு|ભરતી|ನೇಮಕಾತಿ|నియామక|നിയമന|ਭਰਤੀ|ନିଯୁକ୍ତି", re.I)
 NOT_JOB = re.compile(
     r"admission|dealer|counsell?ing|fraudulent|inaugurat|advertise with|\bresults?\b|syllabus|answer ?key|admit card|hall ticket|merit list|"
-    r"select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
+    r"interview dates?|document verification|re-?medical|select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
     r"invit\w* (e-?)?bids?|bids? for|hiring of (office|vehicle|taxi|cab|car|premises|building|accommodation)|cut[- ]?off|exam(ination)? (date|centre|schedule)|corrigendum|cancel|postpone|amendment|deficien|proceedings|user manual|guideline|"
     r"परिणाम|निविदा|प्रवेश पत्र|भर्ती नियम", re.I)
 NAV = re.compile(
@@ -86,6 +86,9 @@ def signals(text):
     return [k for k, r in SIGNALS.items() if r.search(text)]
 
 
+STRONG_TITLE = re.compile(r"advertis|invit\w+ applications?|applications? (are )?invited|engagement of|recruitment (of|for|to)|walk[- ]?in|filling up|deputation|vacancy circular", re.I)
+
+
 def judge(text, title="", html=False):
     """("advert" | "other" | "unreadable", signals). An advert names posts, says how to apply, and gives a qualification, age or pay."""
     t = squash(text)
@@ -97,6 +100,8 @@ def judge(text, title="", html=False):
     if "posts" in sig and "apply" in sig and len(sig) >= (4 if html else 3):
         return "advert", sig
     if not html and "apply" in sig and len(sig) >= 4 and JOB.search(title):
+        return "advert", sig
+    if "posts" in sig and "apply" in sig and STRONG_TITLE.search(title):
         return "advert", sig
     return "other", sig
 
@@ -118,6 +123,7 @@ TOTAL = re.compile(
 _FIELD = r"(?:(?:no|number)\.?\s*of\s*(?:the\s*)?(?:posts?|vacanc(?:y|ies)|positions?)|पदों की संख्या|पद संख्या)(?:\s*\(s\))?"
 # "No. of posts: 5"; without a colon only "05" or "5 (Five)", because a table header is followed by the serial number of its first row
 FIELD = re.compile(_FIELD + r"(?:\s*[:=\-–|]+\s*" + _N + r"\b|\s+(?P<z>0\d{1,3}|\d{1,4}(?=\s*\(\s*[A-Za-z]{3,})|(?:" + "|".join(WORD_N) + r")(?=\s*\(\s*\d))\b)(?!\s*[./-]\s*\d)", re.I)
+TABLE = re.compile(r"(?:vacanc(?:y|ies)|posts?|positions?)\b[^\d\n]{0,25}?(?P<n>\d{1,3})\s*(?:nos?\b\.?|\(\s*[a-z]{3,}\s*\)|posts?\b)", re.I)
 COUNT = re.compile(r"(?<![\w./])(?<!\d-)" + _N + _GAP + r"(?:of\s+)?" + _KIND + r"(?:posts?\b(?!-)|vacanc(?:y|ies)\b|positions?\b|रिक्त पद|पदों|पद(?!\w))", re.I)
 # "more than one post", "one vacancy: six candidates", "01 post reserved for PwBD", "Page 1 of 11 Posts", "Group-13" (an OCR reading of
 # Group-B), "RA-3 position": figures that are not the size of the recruitment
@@ -166,7 +172,7 @@ def posts(title, text):
     the title, one "No. of posts" field, or one figure "N posts" near the start. A notice with a figure per post and no total gives
     posts = None and the figures in posts_values: adding them up would count bilingual and repeated tables twice."""
     title, text = squash(title).translate(DIGITS), squash(text).translate(DIGITS)[:20000]
-    for name, rx, body in (("total", TOTAL, text), ("title", COUNT, title), ("field", FIELD, text), ("text", COUNT, text[:3000])):
+    for name, rx, body in (("total", TOTAL, text), ("title", COUNT, title), ("field", FIELD, text), ("table", TABLE, text), ("text", COUNT, text[:6000])):
         h = _hits(rx, body)
         values = {n for n, _ in h}
         if not values:
@@ -204,7 +210,7 @@ def dates(text):
 
 # the shared government site template (S3WaaS) ends a row with "start date end date View (2 MB)"
 ROW_DATES = re.compile(r"(\d{2}/\d{2}/20\d\d) (\d{2}/\d{2}/20\d\d)(?: Accessible Version ?:)? ?(?:View|Download)?\b", re.I)
-LAST = re.compile(r"last date|closing date|close date|on or before|not later than|latest by|अंतिम (?:तिथि|दिनांक|तारीख)|शेवट(?:चा|ची) (?:दिनांक|तारीख)", re.I)
+LAST = re.compile(r"last (?:date|day)|closing|close date|dead ?line|end date|on or before|not later than|latest by|(?:up ?to|till|until|before)\s+(?=\d)|अंतिम (?:तिथि|दिनांक|तारीख)|शेवट(?:चा|ची) (?:दिनांक|तारीख)", re.I)
 WALKIN = re.compile(r"walk[- ]?in[- ]?(?:interview|selection|test)?|वॉक[- ]?इन", re.I)
 ADVT = re.compile(r"(?:advt\.?|advertisement|adv\.|notification|विज्ञापन)\s*(?:no|number|nos|संख्या|सं|क्रमांक)\s*[.:\-–]*\s*([A-Za-z0-9][\w./()&-]{1,45})", re.I)
 
@@ -217,15 +223,19 @@ def _after(rx, text, span):
     return None
 
 
-def facts(title, text):
+def facts(title, text, with_posts=True):
     both = squash(title) + " \n " + squash(text)[:20000]
     no = next((m[1].rstrip(".-/(,") for m in ADVT.finditer(both) if re.search(r"\d", m[1])), None)
-    out = {**posts(title, text), "advert_no": no, "last_date": _after(LAST, both, 110)}
+    out = {**(posts(title, text) if with_posts else {}), "advert_no": no, "last_date": _after(LAST, both, 110)}
     row = ROW_DATES.search(squash(title))
     if row and len(ds := dates(" ".join(row.groups()))) == 2 and ds[0][1] <= ds[1][1]:
         out["listed_from"], out["listed_until"] = (d.isoformat() for _, d in ds)
     if WALKIN.search(both[:3000]):
         out["walk_in_date"] = _after(WALKIN, both, 160)
+    nd, src = notice_date(title, text, out)
+    out["notice_date"], out["notice_date_from"] = nd, src
+    if nd and out["last_date"] and out["last_date"] < nd:      # a last date before the notice: a typo in the notice or the wrong date
+        out["last_date_raw"], out["last_date"] = out["last_date"], None
     return out
 
 
@@ -245,11 +255,18 @@ def scripts(text):
     return {k: round(v / n, 2) for k, v in sorted(c.items(), key=lambda t: -t[1]) if n and v / n >= 0.05}
 
 
+DATED = re.compile(r"\b(?:dated?|dt\.?|date of (?:issue|publication))\b\W{0,5}|दिनांक\W{0,4}|दिनाँक\W{0,4}", re.I)
+
+
 def notice_date(title, text, facts_out):
     """(iso date, where it came from): the listing row's start date, a date in the title, then the first date in the first lines of the notice."""
     if facts_out.get("listed_from"):
         return facts_out["listed_from"], "listing"
-    for src, body in (("title", squash(title)), ("text", squash(text)[:700])):
+    body = squash(text)[:900]
+    m = DATED.search(body)
+    if m and (d := dates(body[m.end():m.end() + 40])):
+        return d[0][1].isoformat(), "text"
+    for src, body in (("title", squash(title)), ("text", body)):
         d = dates(body)
         if d:
             return d[0][1].isoformat(), src
