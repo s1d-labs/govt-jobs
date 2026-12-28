@@ -57,13 +57,19 @@ class Tls(HTTPAdapter):
         self.check = verify
         super().__init__(max_retries=0)
 
-    def init_poolmanager(self, *a, **k):
+    def context(self):
         c = ssl.create_default_context(cafile=CA)
         c.options |= ssl.OP_LEGACY_SERVER_CONNECT
         c.set_ciphers("DEFAULT:@SECLEVEL=1")
         if not self.check:
             c.check_hostname, c.verify_mode = False, ssl.CERT_NONE
-        super().init_poolmanager(*a, ssl_context=c, **k)
+        return c
+
+    def init_poolmanager(self, *a, **k):
+        super().init_poolmanager(*a, ssl_context=self.context(), **k)
+
+    def proxy_manager_for(self, proxy, **k):          # the same settings for connections that go through the hub's proxy
+        return super().proxy_manager_for(proxy, ssl_context=self.context(), **k)
 
 
 class Site:
@@ -90,7 +96,7 @@ class Site:
             t0, status = time.monotonic(), None
             try:
                 with self.s[host not in self.unverified].request("POST" if form else "GET", url, data=form,
-                                                                timeout=(12, 40), stream=True) as r:
+                                                                timeout=(15, 100), stream=True) as r:
                     status, body = r.status_code, b""
                     for chunk in r.iter_content(65536):
                         body += chunk
@@ -106,7 +112,7 @@ class Site:
                     self.unverified.add(host)
                     self.hub.metric("tls_unverified")
                     continue
-                raise NoAnswer("TLS error") from e
+                raise NoAnswer(f"TLS error: {str(e)[-90:]}") from e
             except (requests.RequestException, UnicodeError) as e:
                 if attempt == 2 or status is not None:
                     raise NoAnswer(type(e).__name__) from e
