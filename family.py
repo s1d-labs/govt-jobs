@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 FAMILY = json.loads((HERE / "scrape.json").read_text())["family"]
 
-ROUND = 1            # part of every key: raise it to read all sites again
+ROUND = 2            # part of every key: raise it to read all sites again
 # Batches of 10 sites (batches.json, chosen to mix district sites, institutes, research bodies, boards, PSUs and ministries). ACTIVE is the number
 # of batches in the queue: raise it, run Setup, look at the records, repeat. Seeding again keeps the items that exist.
 BATCHES = json.loads((HERE / "batches.json").read_text())

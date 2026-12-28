@@ -16,7 +16,7 @@ A fact that the notice does not state (number of posts, last date) stays empty; 
 ## The `sites` task
 
 - One queue item per site; a site with many notices is split into parts of about 40 (`PER_ITEM`).
-- Setup seeds the sites in `FIRST_BATCH` (`family.py`: a list of hosts, a number, or `None` for all). Check each batch on scrape.s1d.me, then make the list longer and run setup again.
+- Setup seeds the first 50 sites (`FIRST_BATCH` in `family.py`). Check them on scrape.s1d.me, set it to `None`, run setup again.
 - To read all sites again later, raise `ROUND`.
 - Record: `host, body, state, title, url, listing_page, kind, read_by, signals, file, text_start`; for `kind = advert` also `posts`
   (with `posts_from` and `posts_quote`), `posts_values`, `advert_no`, `last_date`, `walk_in_date`, `listed_from`, `listed_until`.
