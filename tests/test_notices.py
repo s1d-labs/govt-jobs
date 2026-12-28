@@ -84,6 +84,8 @@ def test_old_hindi_font_is_read_as_an_image():
     ("Filling 5 posts of Nurse Filling 5 posts of Nurse 22/12/2026", "", 5),
     ("", "Number of vacancies GDMO-03 posts", 3),
     ("", "Name of post Engineer Vacancy 02 Nos. Qualification B.E.", 2),
+    ("", "Applications are invited for the post of Project Assistant on a project basis. Qualification: M.Sc.", 1),
+    ("", "2. पद की संख्या: 10 3. आयु सीमा", 10),
     ("", "Vacancy: 4 (Four) posts", 4),
     ("", "लेखापाल के स्वीकृत ०४ पद हेतु आवेदन", 4),
 ])
@@ -99,6 +101,7 @@ def test_posts_stated(title, text, n):
     ("1 Vacancy circular for the post of Controller of Publications", ""),
     ("1 Post-Doctoral Research Fellow Chemical Sciences", ""),
     ("", "Clerk / Stenographer / Peon Number of Posts 01 each Age Limit"),
+    ("", "Applications are invited for the post of Assistant. There are several posts in the unit."),
     ("", "filling up of Group-A and Group-13 posts in Department of Space"),
     ("", "Sl. No. Subject No. of Posts 1 Physics 4 2 Chemistry 3"),
     ("Posts under Advt 2026-27 posts", "one post of Clerk and one post of Peon"),
@@ -165,3 +168,12 @@ def test_more_other_kinds():
     for title in ("Extension of last date for the post of Clerk", "Trade test schedule for the posts", "Application form for the post of Nurse"):
         assert notices.judge(t, title)[0] == "other", title
     assert notices.judge(t, "Advertisement for the post of Nurse")[0] == "advert"
+
+
+def test_blank_form_links_and_more_kinds():
+    page = '<a href="/a/Advt_12.pdf">Recruitment of Clerk</a><a href="/a/Application%20Form.pdf">Recruitment of Clerk application</a>'
+    assert [x["url"][-11:] for x in notices.job_links(page, "https://x.gov.in/")] == ["Advt_12.pdf"]
+    t = "Applications are invited online. Indian Air Force invites online application. How to apply is given below. " * 3
+    assert notices.judge(t, "Indian Air Force invites online application for Agniveervayu intake 01/2026")[0] == "advert"
+    for title in ("Temporary appointment order for the post of Clerk", "NCISM NEET Advertisement(English)", "पदभरती सुधारित वेळापत्रक"):
+        assert notices.judge(t, title)[0] == "other", title

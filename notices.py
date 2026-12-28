@@ -12,7 +12,7 @@ JOB = re.compile(
     r"ஆட்சேர்ப்பு|ભરતી|ನೇಮಕಾತಿ|నియామక|നിയമന|ਭਰਤੀ|ନିଯୁକ୍ତି", re.I)
 NOT_JOB = re.compile(
     r"admission|dealer|counsell?ing|fraudulent|inaugurat|advertise with|\bresults?\b|syllabus|answer ?key|admit card|hall ticket|merit list|"
-    r"interview dates?|document verification|verification|re-?medical|trade test|extension of|extended|re-?schedul|revised (date|schedule)|application form (for|of)|exam(ination)? rules|gazette|select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
+    r"appointment order|office order|\bneet\b|entrance|सुधारित|वेळापत्रक|शुद्धि?पत्र|संशोधित|पूरक|interview dates?|document verification|verification|re-?medical|trade test|extension of|extended|re-?schedul|revised (date|schedule)|application form (for|of)|exam(ination)? rules|gazette|select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
     r"invit\w* (e-?)?bids?|bids? for|hiring of (office|vehicle|taxi|cab|car|premises|building|accommodation)|cut[- ]?off|exam(ination)? (date|centre|schedule)|corrigendum|cancel|postpone|amendment|deficien|proceedings|user manual|guideline|"
     r"परिणाम|निविदा|प्रवेश पत्र|भर्ती नियम", re.I)
 NAV = re.compile(
@@ -71,6 +71,8 @@ def job_links(html, base):
             continue
         if not url.startswith(("http://", "https://")) or url.split("#")[0].rstrip("/") == base.split("#")[0].rstrip("/"):
             continue
+        if re.search(r"appl\w*[-_ %20]*form|proforma|\bformat\b", path, re.I):          # the link is a blank form, not the notice
+            continue
         by_title = JOB.search(title) and not NAV.match(title)
         by_file = FILE.search(url) and JOB.search(path.replace("_", " ").replace("-", " "))
         if not (by_title or by_file) or NOT_JOB.search(title):
@@ -86,7 +88,10 @@ def signals(text):
     return [k for k, r in SIGNALS.items() if r.search(text)]
 
 
-STRONG_TITLE = re.compile(r"advertis|invit\w+ applications?|applications? (are )?invited|engagement of|recruitment (of|for|to)|walk[- ]?in|filling up|deputation|vacancy circular", re.I)
+STRONG_TITLE = re.compile(r"hiring|intake|recruitment (notice|rally)|recruitment$|advertis|invit\w+ applications?|applications? (are )?invited|engagement of|recruitment (of|for|to)|walk[- ]?in|filling up|deputation|vacancy circular", re.I)
+
+
+INVITES = re.compile(r"invit\w+ (online )?applications?|applications? (are )?invited|invites? online", re.I)
 
 
 def judge(text, title="", html=False):
@@ -101,7 +106,7 @@ def judge(text, title="", html=False):
         return "advert", sig
     if not html and "apply" in sig and len(sig) >= 4 and JOB.search(title):
         return "advert", sig
-    if "apply" in sig and STRONG_TITLE.search(title) and (("posts" in sig) or len(sig) >= 2):
+    if "apply" in sig and STRONG_TITLE.search(title) and (("posts" in sig) or len(sig) >= 2 or INVITES.search(title)):
         return "advert", sig
     return "other", sig
 
@@ -120,7 +125,7 @@ _KIND = r"(?:(?:vacant|temporary|contractual|regular|tentative|unfilled|backlog|
 TOTAL = re.compile(
     r"(?:total\s*(?:no\.?|number)?\s*(?:of\s*)?(?:posts?|vacanc(?:y|ies)|positions?)|कुल\s*(?:रिक्त\s*)?(?:पद|पदों की संख्या|रिक्तियां))"
     r"\s*(?:is|are)?\s*[:=\-–|]*\s*" + _N + r"\b(?!\s*[./-]\s*\d)", re.I)
-_FIELD = r"(?:(?:no|number)\.?\s*of\s*(?:the\s*)?(?:posts?|vacanc(?:y|ies)|positions?)|पदों की संख्या|पद संख्या)(?:\s*\(s\))?"
+_FIELD = r"(?:(?:no|number)\.?\s*of\s*(?:the\s*)?(?:posts?|vacanc(?:y|ies)|positions?)|पदों की संख्या|पद की संख्या|पद संख्या)(?:\s*\(s\))?"
 # "No. of posts: 5"; without a colon only "05" or "5 (Five)", because a table header is followed by the serial number of its first row
 FIELD = re.compile(_FIELD + r"(?:\s*[:=\-–|]+\s*" + _N + r"\b|\s+(?P<z>0\d{1,3}|\d{1,4}(?=\s*\(\s*[A-Za-z]{3,})|(?:" + "|".join(WORD_N) + r")(?=\s*\(\s*\d))\b)(?!\s*[./-]\s*\d)", re.I)
 TABLE = re.compile(r"(?:vacanc(?:y|ies)|posts?|positions?)\b[^\d\n]{0,25}?(?P<n>\d{1,3})\s*(?:nos?\b\.?|\(\s*[a-z]{3,}\s*\)|posts?\b)", re.I)
@@ -167,6 +172,10 @@ def _hits(rx, text):
     return out
 
 
+SINGULAR = re.compile(r"\b(?:for|to fill(?: up)?|filling(?: up)?(?: of)?|engagement as|appointment (?:of|as)|recruitment (?:of|for)) (?:the |a |an |one |1 )?(?:vacant )?(?:post|position|vacancy) (?:of|as|for)\b", re.I)
+PLURAL = re.compile(r"\b(?:posts|positions|vacancies|openings)\b|\bpost\(s\)|पदों", re.I)
+
+
 def posts(title, text):
     """{"posts", "posts_from", "posts_quote"}: the size of the recruitment, only when the notice states it once and clearly: a stated total,
     the title, one "No. of posts" field, or one figure "N posts" near the start. A notice with a figure per post and no total gives
@@ -180,6 +189,9 @@ def posts(title, text):
         if len(values) == 1 and (len(h) == 1 or name == "total" or values != {1}):       # "one post of X and one post of Y" is not 1
             return {"posts": h[0][0], "posts_from": name, "posts_quote": h[0][1][:160]}
         return {"posts": None, "posts_values": [n for n, _ in h][:20]}
+    one = SINGULAR.search(text[:1500])
+    if one and not PLURAL.search(text[:1500]):
+        return {"posts": 1, "posts_from": "singular post", "posts_quote": squash(text[max(0, one.start() - 30):one.end() + 50])[:160]}
     return {"posts": None}
 
 

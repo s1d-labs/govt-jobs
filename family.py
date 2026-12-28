@@ -17,11 +17,11 @@ from pathlib import Path
 HERE = Path(__file__).parent
 FAMILY = json.loads((HERE / "scrape.json").read_text())["family"]
 
-ROUND = 5            # part of every key: raise it to read all sites again
+ROUND = 6            # part of every key: raise it to read all sites again
 # Batches of 10 sites (batches.json, chosen to mix district sites, institutes, research bodies, boards, PSUs and ministries). ACTIVE is the number
 # of batches in the queue: raise it, run Setup, look at the records, repeat. Seeding again keeps the items that exist.
 BATCHES = json.loads((HERE / "batches.json").read_text())
-ACTIVE = 7
+ACTIVE = 10
 PER_ITEM = 40        # notices per queue item, so that one item takes minutes, not hours
 FIRST_BATCH = [h for b in BATCHES[:ACTIVE] for h in b]
 # hosts whose server did not answer a GitHub runner abroad: their items go to the project that borrows an Indian proxy
