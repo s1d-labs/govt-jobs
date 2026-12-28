@@ -1,13 +1,15 @@
 {
   "family": "govt-jobs",
-  "about": "Government job vacancies in India. The notices of about 1,260 official sites (ministries, districts, institutes, recruitment boards)",
+  "about": "Government job vacancies in India: notices of about 1,260 official sites (ministries, districts, institutes, recruitment boards), each opened and read, with the notice linked on every record; plus the SSC, UPSC and Maharashtra PSC feeds.",
   "setup": [
+    "sudo apt-get install -y -qq poppler-utils tesseract-ocr tesseract-ocr-hin tesseract-ocr-mar tesseract-ocr-guj tesseract-ocr-tam tesseract-ocr-tel tesseract-ocr-kan tesseract-ocr-mal tesseract-ocr-ben tesseract-ocr-pan tesseract-ocr-ori",
     "pip install -r requirements.txt"
   ],
   "tasks": {
-    "crawl": [
-      "python",
-      "crawl.py"
-    ]
+    "sites": ["python", "sites.py"],
+    "listings": ["python", "listings.py"],
+    "ssc_api": ["python", "ssc_api.py"],
+    "upsc_rss": ["python", "upsc_rss.py"],
+    "mpsc_api": ["python", "mpsc_api.py"]
   }
 }

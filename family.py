@@ -1,27 +1,127 @@
-"""What this family scrapes. Change this file first.
+"""What this family scrapes: government job notices in India.
 
-FAMILY must equal the repo name (s1d-labs/<FAMILY>) and the family the hub owner added on scrape.s1d.me/runners.
-Each project is one queue of work on one site; `target` is the host it hits (the hub caps workers per target).
+FAMILY must equal the repo name (s1d-labs/govt-jobs). Projects:
+  sites   sources.json: official sites whose job notices were opened and read before they were listed (task `sites`)
+  keralapsc  listings, its gazette table
+  ssc     ssc_api, JSON API      upsc   upsc_rss, RSS + PDF      mpsc   mpsc_api, encrypted JSON API
+
+sources.json is made by jobsdoor/probe-results/make_family_sources.py. A site with its own project is not in it.
+
+WARNING: seed_queue keeps existing keys. Changing a payload under an existing item key will NOT update the seeded item: use a new key
+(raise ROUND) when pages change or when the sites are to be read again.
 """
+import hashlib
 import json
 from pathlib import Path
 
-FAMILY = json.loads((Path(__file__).parent / "scrape.json").read_text())["family"]
+HERE = Path(__file__).parent
+FAMILY = json.loads((HERE / "scrape.json").read_text())["family"]
+
+ROUND = 1            # part of every key: raise it to read all sites again
+# Sites to seed: a list of hosts, a number (the first N in hash order) or None for all of sources.json. Look at each batch on scrape.s1d.me
+# and in the records before the next one. Seeding again keeps the items that exist, so a bigger list only adds sites.
+FIRST_BATCH = ["cihts.ac.in",              # institute, text PDFs
+               "py.gov.in",                # union territory, mixed pages
+               "coimbatore.nic.in",        # shared district template, Tamil Nadu
+               "parbhani.gov.in",          # shared district template, Marathi
+               "buxar.nic.in",             # shared district template, Hindi, archive page
+               "psc.wb.gov.in",            # state PSC, 3 parts
+               "eximbankindia.in",         # bank, careers page
+               "pscst.punjab.gov.in",      # state board
+               "cdac.in",                  # central body, table of current jobs
+               "lakshadweep.gov.in"]       # union territory, shared district template
+PER_ITEM = 40        # notices per queue item, so that one item takes minutes, not hours
+
+
+def site_items(limit=FIRST_BATCH):
+    """One item per site, more for a site with many notices (each part takes its share of the links). The order is mixed by a hash of
+    the host, so neighbours in the queue are on different servers and the first batch is a fair sample."""
+    sites = json.loads((HERE / "sources.json").read_text())
+    if isinstance(limit, list):
+        sites = [s for s in sites if s["host"] in limit]
+        assert len(sites) == len(limit), f"not in sources.json: {set(limit) - {s['host'] for s in sites}}"
+    else:
+        sites = sorted(sites, key=lambda s: hashlib.sha1(s["host"].encode()).hexdigest())[:limit]
+    out = []
+    for s in sites:
+        parts = max(1, -(-s["links"] // PER_ITEM))
+        for n in range(parts):
+            out.append((n, {"key": f"r{ROUND}-{s['host']}" + (f"-{n + 1}of{parts}" if parts > 1 else ""),
+                            "payload": {"host": s["host"], "name": s["name"], "state": s["state"], "pages": s["pages"], "part": n, "parts": parts,
+                                        "expected": max(1, round(s["links"] / parts))}}))
+    return [i for _, i in sorted(out, key=lambda x: x[0])]
+
 
 PROJECTS = [
     {
-        "name": f"{FAMILY}-books",              # project names: 2-64 chars of a-z 0-9 - _, start them with the family name
-        "title": "Books to Scrape catalogue",
-        "task": "crawl",                         # a task from scrape.json
-        "target": "books.toscrape.com",
-        "env": {"SITE": "https://books.toscrape.com"},
-        "probe": f"{FAMILY}:books.toscrape.com",
-        "unit_label": "page", "record_label": "book",
-        # the queue: one item per catalogue page; `expected` (records per item) gives progress and ETAs on the dashboard
-        "items": [{"key": f"page-{n}", "payload": {"url": f"https://books.toscrape.com/catalogue/page-{n}.html", "expected": 20}}
-                  for n in range(1, 51)],
+        "name": f"{FAMILY}-sites",
+        "title": "Job notices of verified official sites (each notice opened and read)",
+        "task": "sites",
+        "target": "govt-jobs-sites",      # a label: every item is another host
+        "env": {},
+        "probe": None,                    # many hosts: no single health check means anything
+        "unit_label": "site", "record_label": "notice",
+        "threads": 4, "delay_ms": 700, "max_workers": 10,
+        "items": site_items(),
+    },
+    {
+        "name": f"{FAMILY}-keralapsc",
+        "title": "Kerala PSC notifications (HTML table)",
+        "task": "listings",
+        "target": "www.keralapsc.gov.in",
+        "env": {},
+        "probe": f"{FAMILY}:keralapsc",
+        "unit_label": "notifications page", "record_label": "gazette notice",
+        "threads": 1, "delay_ms": 1000,
+        "items": [{"key": "notifications",
+                   "payload": {"url": "https://www.keralapsc.gov.in/notifications",
+                               "board": "Kerala PSC", "state": "Kerala", "mode": "table",
+                               "expected": 20}}],
+    },
+    {
+        "name": f"{FAMILY}-ssc",
+        "title": "SSC live examinations (JSON API)",
+        "task": "ssc_api",
+        "target": "ssc.gov.in",
+        "env": {},
+        "probe": f"{FAMILY}:ssc",
+        "unit_label": "API response", "record_label": "exam",
+        "threads": 1, "delay_ms": 1000,
+        "items": [{"key": "liveexams",
+                   "payload": {"api_url": "https://ssc.gov.in/api/admin/5.1/liveExams",
+                               "expected": 1}}],
+    },
+    {
+        "name": f"{FAMILY}-upsc",
+        "title": "UPSC recruitment advertisements (RSS + PDF)",
+        "task": "upsc_rss",
+        "target": "upsc.gov.in",
+        "env": {},
+        "probe": f"{FAMILY}:upsc",
+        "unit_label": "RSS feed", "record_label": "advertisement",
+        "threads": 1, "delay_ms": 1000,
+        "items": [{"key": "rss",
+                   "payload": {"rss_url": "https://www.upsc.gov.in/rss-feed/",
+                               "expected": 2}}],
+    },
+    {
+        "name": f"{FAMILY}-mpsc",
+        "title": "Maharashtra PSC advertisements (encrypted JSON API)",
+        "task": "mpsc_api",
+        "target": "mpsc.gov.in",
+        "env": {},
+        "probe": f"{FAMILY}:mpsc",
+        "unit_label": "API response", "record_label": "advertisement",
+        "threads": 1, "delay_ms": 1000,
+        "items": [{"key": "getcontentdata-8",
+                   "payload": {"api_url": "https://mpsc.gov.in/web/api/v1/getcontentdata/8",
+                               "expected": 1000}}],
     },
 ]
 
-# health checks the hub runs every minute; work for a project holds while its probe fails
-PROBES = [{"name": f"{FAMILY}:books.toscrape.com", "url": "https://books.toscrape.com/", "expect": "All products"}]
+PROBES = [
+    {"name": f"{FAMILY}:keralapsc", "url": "https://www.keralapsc.gov.in/", "expect": "Kerala Public Service Commission"},
+    {"name": f"{FAMILY}:mpsc", "url": "https://mpsc.gov.in/", "expect": "Maharashtra"},
+    {"name": f"{FAMILY}:ssc", "url": "https://ssc.gov.in/", "expect": "Staff Selection Commission"},
+    {"name": f"{FAMILY}:upsc", "url": "https://upsc.gov.in/", "expect": "Union Public Service Commission"},
+]

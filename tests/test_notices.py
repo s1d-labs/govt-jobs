@@ -1,0 +1,126 @@
+"""The `sites` task's pure functions, on saved pages and on wording from real notices. No network."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import family  # noqa: E402
+import notices  # noqa: E402
+
+PAGES = ROOT / "tests" / "pages"
+
+
+def links(name, base):
+    return notices.job_links(notices.decode((PAGES / name).read_bytes()), base)
+
+
+def test_links_on_the_shared_government_template():
+    got = links("s3waas_coimbatore.html", "https://coimbatore.nic.in/notice_category/recruitment/")
+    assert got and all(x["url"].startswith("http") for x in got)
+    assert any(x["url"].endswith(".pdf") and notices.JOB.search(x["title"]) for x in got)
+    assert len({x["url"] for x in got}) == len(got)
+
+
+def test_links_in_a_list_loaded_by_script():
+    got = links("mppsc_list.html", "https://mppsc.mp.gov.in/Advertisement")
+    assert sum("Advertisement for" in x["title"] for x in got) >= 5
+
+
+def test_link_rules():
+    page = """<a href="/recruitment">Recruitment</a><a href="#">Vacancy for clerks</a><a href="/r.pdf">Result of recruitment test</a>
+      <table><tr><td>3</td><td>Walk-in interview for Staff Nurse</td><td><a href="/f/77.pdf">View</a></td></tr></table>
+      <a href="/files/Advt_12_2026.pdf">Click here</a><a href="javascript:x()">Recruitment of drivers</a>"""
+    got = {x["url"]: x["title"] for x in notices.job_links(page, "https://x.gov.in/a")}
+    assert set(got) == {"https://x.gov.in/f/77.pdf", "https://x.gov.in/files/Advt_12_2026.pdf"}
+    assert "Staff Nurse" in got["https://x.gov.in/f/77.pdf"]
+
+
+def test_layout_table_is_not_a_row():
+    page = "<table><tr><td>" + "Results of the examination. " * 80 + '<a href="/a.pdf">Recruitment of 5 drivers</a></td></tr></table>'
+    assert [x["title"] for x in notices.job_links(page, "https://x.gov.in/")] == ["Recruitment of 5 drivers"]
+
+
+def test_decode_ignores_a_wrong_charset():
+    page = '<html><head><meta charset="windows-1252"></head><body>भर्ती विज्ञापन</body></html>'.encode()
+    assert "भर्ती विज्ञापन" in notices.decode(page)
+    assert notices.decode("naïve".encode("latin-1"), "text/html; charset=iso-8859-1") == "naïve"
+
+
+ADVERT = ("Walk-in interview. Applications are invited from eligible candidates for the post of Project Associate. Qualification: M.Sc. "
+          "Age limit 35 years. Remuneration Rs. 31,000 per month. Last date 10/01/2027.")
+
+
+def test_judge():
+    assert notices.judge(ADVERT)[0] == "advert"
+    assert notices.judge("Result. List of selected candidates for the post of Clerk. Qualification and salary as in the vacancy circular. Last date to join: " + "Roll no. 12. " * 20)[0] == "other"
+    assert notices.judge(ADVERT, "Corrigendum to Advt 3")[0] == "other"
+    assert notices.judge("scan")[0] == "unreadable"
+    assert notices.judge("The institute was founded in 1950 and teaches many subjects to students of the region. " * 3)[0] == "other"
+
+
+def test_old_hindi_font_is_read_as_an_image():
+    krutidev = "fcgkj ljdkj x`g foHkkx vkj{kh 'kk[kk dsUnzh; p;u i\"kZn flikgh HkrhZ fcgkj osclkbV egRoiw.kZ lwpuk lanHkZ foKkiu la[;k " * 4
+    assert notices.garbled(krutidev)
+    assert not notices.garbled(ADVERT * 2)
+
+
+@pytest.mark.parametrize("title,text,n", [
+    ("", "Total Vacancies: 18 3. Monthly Stipend", 18),
+    ("", "engagement against five (05) positions of Young Professionals", 5),
+    ("", "No. of Vacancy 01 Mode of Engagement", 1),
+    ("", "2. NUMBER OF POST :01 3. ELIGIBILITY", 1),
+    ("Filling up of 02 (two) posts of Section Officer", "", 2),
+    ("", "25,487 vacancies for Constable", 25487),
+    ("", "RECRUITMENT OF 450 VACANCIES OF CLERK IN PSPCL", 450),
+    ("Filling 5 posts of Nurse Filling 5 posts of Nurse 22/12/2026", "", 5),
+    ("", "Number of vacancies GDMO-03 posts", 3),
+    ("", "लेखापाल के स्वीकृत ०४ पद हेतु आवेदन", 4),
+])
+def test_posts_stated(title, text, n):
+    got = notices.posts(title, text)
+    assert got["posts"] == n and got["posts_quote"]
+
+
+@pytest.mark.parametrize("title,text", [
+    ("", "Can I apply for more than one position? Yes"),
+    ("", "in the ratio of 1:6 (one vacancy: six candidates)"),
+    ("", "01 post will be filled with a suitable PwBD candidate"),
+    ("1 Vacancy circular for the post of Controller of Publications", ""),
+    ("1 Post-Doctoral Research Fellow Chemical Sciences", ""),
+    ("", "Clerk / Stenographer / Peon Number of Posts 01 each Age Limit"),
+    ("", "filling up of Group-A and Group-13 posts in Department of Space"),
+    ("", "Sl. No. Subject No. of Posts 1 Physics 4 2 Chemistry 3"),
+    ("Posts under Advt 2026-27 posts", "one post of Clerk and one post of Peon"),
+    ("", "No. of posts: 3 ... No. of posts: 5"),
+    ("", "Inviting applications for a RA-3 position for a sponsored project"),
+    ("", "Works Department 4 0 0 Page 1 of 11 Posts Code"),
+    ("2 Filling up of 1(one) post of Director and 1(one) post of Deputy Director", ""),
+])
+def test_posts_not_invented(title, text):
+    assert notices.posts(title, text)["posts"] is None
+
+
+def test_dates_and_number():
+    f = notices.facts("Advt. No. IIITS/08/2026 Walk-in interview", "to be held on 9th December, 2026. The last date for receipt is 24-12-2026.")
+    assert (f["advert_no"], f["last_date"], f["walk_in_date"]) == ("IIITS/08/2026", "2026-12-24", "2026-12-09")
+    f = notices.facts("Staff Nurse recruitment 22/12/2026 31/12/2026 View (245 KB)", "")
+    assert (f["listed_from"], f["listed_until"], f["last_date"]) == ("2026-12-22", "2026-12-31", None)
+    assert notices.dates("31/02/2026 and 45.13.2026") == []
+
+
+def test_sources_and_queue():
+    sites = json.loads((ROOT / "sources.json").read_text())
+    hosts = [s["host"] for s in sites]
+    assert len(hosts) == len(set(hosts)) > 1200
+    assert all(s["pages"] and s["links"] > 0 for s in sites)
+    items = family.site_items(None)
+    keys = [i["key"] for i in items]
+    assert len(keys) == len(set(keys)) and max(map(len, keys)) <= 200
+    assert {i["payload"]["host"] for i in items} == set(hosts)
+    assert len({i["payload"]["host"] for i in family.site_items(50)}) == 50
+    first = family.site_items(family.FIRST_BATCH)
+    assert {i["payload"]["host"] for i in first} == set(family.FIRST_BATCH) and len(first) <= 20
