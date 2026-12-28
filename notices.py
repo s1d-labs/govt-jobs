@@ -12,7 +12,7 @@ JOB = re.compile(
     r"ஆட்சேர்ப்பு|ભરતી|ನೇಮಕಾತಿ|నియామక|നിയമന|ਭਰਤੀ|ନିଯୁକ୍ତି", re.I)
 NOT_JOB = re.compile(
     r"admission|dealer|counsell?ing|fraudulent|inaugurat|advertise with|\bresults?\b|syllabus|answer ?key|admit card|hall ticket|merit list|"
-    r"select(ed|ion)? list|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
+    r"select(ed|ion)? list|list of (selected|eligible|candidates|provisional)|selected candidates|call letter|e-?admit|intimation of|reservation register|addend|shortlist|short[- ]list|marks|interview (schedule|list|call|result)|tender|quotation|recruitment rules?|eligible|"
     r"invit\w* (e-?)?bids?|bids? for|hiring of (office|vehicle|taxi|cab|car|premises|building|accommodation)|cut[- ]?off|exam(ination)? (date|centre|schedule)|corrigendum|cancel|postpone|amendment|deficien|proceedings|user manual|guideline|"
     r"परिणाम|निविदा|प्रवेश पत्र|भर्ती नियम", re.I)
 NAV = re.compile(
@@ -76,9 +76,10 @@ def job_links(html, base):
         if not (by_title or by_file) or NOT_JOB.search(title):
             continue
         key = url.split("#")[0]
-        if key not in out or len(title) > len(out[key]):
-            out[key] = title or path.rsplit("/", 1)[-1]
-    return [{"title": t[:300], "url": u} for u, t in out.items()]
+        style = "embedded" if a.tag != "a" else "table row" if title != text else "file link" if by_file and not by_title else "link"
+        if key not in out or len(title) > len(out[key][0]):
+            out[key] = (title or path.rsplit("/", 1)[-1], style)
+    return [{"title": t[:300], "url": u, "style": st} for u, (t, st) in out.items()]
 
 
 def signals(text):
@@ -132,12 +133,17 @@ def _num(s):
     return WORD_N.get(s) or int(s)
 
 
+EXAMPLE_AFTER = re.compile(r"candidates will be|maximum (number )?of \d+ candidates|ratio of|\d+ times|per post|for each post", re.I)
+
+
 def _is_size(m, text):
     """Is this "N posts" the size of the recruitment, by the words around it?"""
     before, after = text[max(0, m.start() - 25):m.start()], text[m.end():m.end() + 25]
     if m.start() == 0 and m["n"].isdigit() and not m[0].lower().endswith("s"):          # "1 Vacancy circular for ...": the row's serial number
         return False
     if POST_CODE.search(before) and re.fullmatch("[1-9]", m["n"]):
+        return False
+    if EXAMPLE_AFTER.search(text[m.end():m.end() + 90]) or re.search(r"(example|e\.g\.?|if there are|suppose)[ ,:]*(for |the below mentioned )?$", before, re.I):
         return False
     return not (NOT_COUNT_AFTER.search(after) or NOT_COUNT_BEFORE.search(before))
 
@@ -221,3 +227,30 @@ def facts(title, text):
     if WALKIN.search(both[:3000]):
         out["walk_in_date"] = _after(WALKIN, both, 160)
     return out
+
+
+SCRIPTS = {"Devanagari": (0x900, 0x97F), "Bengali": (0x980, 0x9FF), "Gurmukhi": (0xA00, 0xA7F), "Gujarati": (0xA80, 0xAFF), "Odia": (0xB00, 0xB7F),
+           "Tamil": (0xB80, 0xBFF), "Telugu": (0xC00, 0xC7F), "Kannada": (0xC80, 0xCFF), "Malayalam": (0xD00, 0xD7F)}
+
+
+def scripts(text):
+    """{"Latin": 0.8, "Devanagari": 0.2}: share of the letters in each script (only shares of 5 % or more)."""
+    n, c = 0, {}
+    for ch in text or "":
+        if not ch.isalpha():
+            continue
+        n += 1
+        name = next((k for k, (a, b) in SCRIPTS.items() if a <= ord(ch) <= b), "Latin" if ord(ch) < 0x250 else "Other")
+        c[name] = c.get(name, 0) + 1
+    return {k: round(v / n, 2) for k, v in sorted(c.items(), key=lambda t: -t[1]) if n and v / n >= 0.05}
+
+
+def notice_date(title, text, facts_out):
+    """(iso date, where it came from): the listing row's start date, a date in the title, then the first date in the first lines of the notice."""
+    if facts_out.get("listed_from"):
+        return facts_out["listed_from"], "listing"
+    for src, body in (("title", squash(title)), ("text", squash(text)[:700])):
+        d = dates(body)
+        if d:
+            return d[0][1].isoformat(), src
+    return None, None

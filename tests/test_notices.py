@@ -58,6 +58,8 @@ def test_judge():
     assert notices.judge(ADVERT)[0] == "advert"
     assert notices.judge("Result. List of selected candidates for the post of Clerk. Qualification and salary as in the vacancy circular. Last date to join: " + "Roll no. 12. " * 20)[0] == "other"
     assert notices.judge(ADVERT, "Corrigendum to Advt 3")[0] == "other"
+    assert notices.judge(ADVERT, "Staff Nurse Recruitment - List of Selected Candidates")[0] == "other"
+    assert notices.judge(ADVERT, "Download Call Letter for Online Written Examination")[0] == "other"
     assert notices.judge("scan")[0] == "unreadable"
     assert notices.judge("The institute was founded in 1950 and teaches many subjects to students of the region. " * 3)[0] == "other"
 
@@ -96,6 +98,8 @@ def test_posts_stated(title, text, n):
     ("", "Sl. No. Subject No. of Posts 1 Physics 4 2 Chemistry 3"),
     ("Posts under Advt 2026-27 posts", "one post of Clerk and one post of Peon"),
     ("", "No. of posts: 3 ... No. of posts: 5"),
+    ("", "in the ratio of 1:10 (for example, for 8 vacancies, maximum number of 80 candidates will be called)"),
+    ("", "shortlisting, if there are 2 posts, then maximum of 20 candidates will be called"),
     ("", "Inviting applications for a RA-3 position for a sponsored project"),
     ("", "Works Department 4 0 0 Page 1 of 11 Posts Code"),
     ("2 Filling up of 1(one) post of Director and 1(one) post of Deputy Director", ""),
@@ -117,10 +121,23 @@ def test_sources_and_queue():
     hosts = [s["host"] for s in sites]
     assert len(hosts) == len(set(hosts)) > 1200
     assert all(s["pages"] and s["links"] > 0 for s in sites)
-    items = family.site_items(None)
+    items = family.site_items(None) + family.site_items(None, proxy=True)
     keys = [i["key"] for i in items]
     assert len(keys) == len(set(keys)) and max(map(len, keys)) <= 200
     assert {i["payload"]["host"] for i in items} == set(hosts)
-    assert len({i["payload"]["host"] for i in family.site_items(50)}) == 50
-    first = family.site_items(family.FIRST_BATCH)
-    assert {i["payload"]["host"] for i in first} == set(family.FIRST_BATCH) and len(first) <= 20
+    first = family.site_items(family.FIRST_BATCH) + family.site_items(family.FIRST_BATCH, proxy=True)
+    assert {i["payload"]["host"] for i in first} == set(family.FIRST_BATCH)
+    assert all(len(b) == 10 for b in family.BATCHES) and len({h for b in family.BATCHES for h in b}) == 100
+
+
+def test_scripts_and_notice_date():
+    assert notices.scripts("Recruitment भर्ती विज्ञापन सूचना notice")["Devanagari"] > 0.3
+    assert notices.notice_date("Advt 22/12/2026 31/12/2026", "", {"listed_from": "2026-12-22"}) == ("2026-12-22", "listing")
+    assert notices.notice_date("Advt", "Dated: 05.12.2026 Subject", {}) == ("2026-12-05", "text")
+    assert notices.notice_date("Advt", "no date", {}) == (None, None)
+
+
+def test_link_style():
+    page = '<table><tr><td>Walk-in interview for Nurse</td><td><a href="/a.pdf">View</a></td></tr></table><a href="/b.pdf">Advt 3 recruitment of clerks</a>'
+    st = {x["url"][-5:]: x["style"] for x in notices.job_links(page, "https://x.gov.in/")}
+    assert st == {"a.pdf": "table row", "b.pdf": "link"}

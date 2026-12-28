@@ -130,10 +130,11 @@ def ocr_langs(img):
 
 
 def read_pdf(data, title):
-    """(text, "text" | "ocr"). OCR stops at the first page that settles what the notice is, after at most 4 pages."""
+    """(text, "text" | "ocr", why OCR). OCR stops at the first page that settles what the notice is, after at most 4 pages."""
     layer = tool(["pdftotext", "-l", "12", "-layout", "-", "-"], data, 60).decode("utf-8", "replace")
     if notices.letters(layer) > 250 and not notices.garbled(layer):
-        return layer, "text"
+        return layer, "text", ""
+    why = "garbled font" if notices.letters(layer) > 250 else "scan" if not notices.letters(layer) else "short text layer"
     text, langs = "", None
     with OCR:
         for page in "1234":
@@ -144,7 +145,7 @@ def read_pdf(data, title):
             text += tool(["tesseract", "-", "-", "-l", langs, "--psm", "3"], img, 150).decode("utf-8", "replace") + "\n"
             if page > "1" and notices.judge(text, title)[0] == "advert":
                 break
-    return text, "ocr"
+    return text, "ocr", why
 
 
 def html_text(data, ctype=""):
@@ -168,9 +169,9 @@ def read_notice(site, url, title, inner=False):
     final, data, ctype = site.get(url, MAX_FILE)
     out = {"file_url": final, "data": data}
     if data.lstrip()[:5] == b"%PDF-":
-        text, by = read_pdf(data, title)
+        text, by, why = read_pdf(data, title)
         kind, sig = notices.judge(text, title)
-        return {**out, "kind": kind, "read_by": by, "signals": sig, "text": text, "ext": "pdf"}
+        return {**out, "kind": kind, "read_by": by, "ocr_why": why, "signals": sig, "text": text, "ext": "pdf"}
     if data[:4] in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"\x89PNG", b"Rar!") or data[:3] == b"\xff\xd8\xff":
         ext = {b"PK": "zip", b"\xd0\xcf": "doc", b"\x89P": "png", b"Ra": "rar"}.get(data[:2], "jpg")
         return {**out, "kind": "unreadable", "read_by": f"not read ({ext} file)", "signals": [], "text": "", "ext": ext}
@@ -233,13 +234,17 @@ def do_item(hub, item):
             files.append((f"notices/{p['host']}/{rid[-12:]}.txt.gz", gzip.compress(r["text"].encode()), "application/gzip"))
         up = hub.upload_many(files)
         rec.update(kind=r["kind"], read_by=r["read_by"], signals=r["signals"], file=up[0]["key"], file_sha256=up[0]["sha256"],
-                   text_start=text[:1500], text_chars=len(text))
+                   text_start=text[:1500], text_chars=len(text), ext=r["ext"], scripts=notices.scripts(text))
+        if r.get("ocr_why"):
+            rec["ocr_why"] = r["ocr_why"]
+        rec["listing_style"] = x.get("style")
         if r["file_url"] != x["url"]:
             rec["file_url"] = r["file_url"]
         if urlsplit(r["file_url"]).hostname in site.unverified:
             rec["tls_unverified"] = True
         if r["kind"] == "advert":
             rec.update(notices.facts(x["title"], r["text"]))
+            rec["notice_date"], rec["notice_date_from"] = notices.notice_date(x["title"], r["text"], rec)
             adverts += 1
             hub.metric("adverts")
             hub.metric("posts_found", int(rec["posts"] is not None))

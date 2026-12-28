@@ -18,22 +18,17 @@ HERE = Path(__file__).parent
 FAMILY = json.loads((HERE / "scrape.json").read_text())["family"]
 
 ROUND = 1            # part of every key: raise it to read all sites again
-# Sites to seed: a list of hosts, a number (the first N in hash order) or None for all of sources.json. Look at each batch on scrape.s1d.me
-# and in the records before the next one. Seeding again keeps the items that exist, so a bigger list only adds sites.
-FIRST_BATCH = ["cihts.ac.in",              # institute, text PDFs
-               "py.gov.in",                # union territory, mixed pages
-               "coimbatore.nic.in",        # shared district template, Tamil Nadu
-               "parbhani.gov.in",          # shared district template, Marathi
-               "buxar.nic.in",             # shared district template, Hindi, archive page
-               "psc.wb.gov.in",            # state PSC, 3 parts
-               "eximbankindia.in",         # bank, careers page
-               "pscst.punjab.gov.in",      # state board
-               "cdac.in",                  # central body, table of current jobs
-               "lakshadweep.gov.in"]       # union territory, shared district template
+# Batches of 10 sites (batches.json, chosen to mix district sites, institutes, research bodies, boards, PSUs and ministries). ACTIVE is the number
+# of batches in the queue: raise it, run Setup, look at the records, repeat. Seeding again keeps the items that exist.
+BATCHES = json.loads((HERE / "batches.json").read_text())
+ACTIVE = 2
 PER_ITEM = 40        # notices per queue item, so that one item takes minutes, not hours
+FIRST_BATCH = [h for b in BATCHES[:ACTIVE] for h in b]
+# hosts whose server did not answer a GitHub runner abroad: their items go to the project that borrows an Indian proxy
+PROXY_HOSTS = set(json.loads((HERE / "proxy_hosts.json").read_text()))
 
 
-def site_items(limit=FIRST_BATCH):
+def site_items(limit=FIRST_BATCH, proxy=False):
     """One item per site, more for a site with many notices (each part takes its share of the links). The order is mixed by a hash of
     the host, so neighbours in the queue are on different servers and the first batch is a fair sample."""
     sites = json.loads((HERE / "sources.json").read_text())
@@ -42,6 +37,7 @@ def site_items(limit=FIRST_BATCH):
         assert len(sites) == len(limit), f"not in sources.json: {set(limit) - {s['host'] for s in sites}}"
     else:
         sites = sorted(sites, key=lambda s: hashlib.sha1(s["host"].encode()).hexdigest())[:limit]
+    sites = [s for s in sites if (s["host"] in PROXY_HOSTS) == proxy]
     out = []
     for s in sites:
         parts = max(1, -(-s["links"] // PER_ITEM))
@@ -64,6 +60,17 @@ PROJECTS = [
         "threads": 4, "delay_ms": 700, "max_workers": 10,
         "items": site_items(),
     },
+    *([{
+        "name": f"{FAMILY}-sites-in",
+        "title": "Job notices of sites that refuse runners abroad (through an Indian proxy)",
+        "task": "sites",
+        "target": "govt-jobs-sites-in",
+        "env": {},
+        "probe": None,
+        "unit_label": "site", "record_label": "notice",
+        "proxy": "IN", "threads": 2, "delay_ms": 1000, "max_workers": 4,
+        "items": site_items(FIRST_BATCH, proxy=True),
+    }] if site_items(FIRST_BATCH, proxy=True) else []),
     {
         "name": f"{FAMILY}-keralapsc",
         "title": "Kerala PSC notifications (HTML table)",
@@ -80,6 +87,7 @@ PROJECTS = [
     },
     {
         "name": f"{FAMILY}-ssc",
+        "proxy": "IN",
         "title": "SSC live examinations (JSON API)",
         "task": "ssc_api",
         "target": "ssc.gov.in",
