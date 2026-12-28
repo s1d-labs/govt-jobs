@@ -1,8 +1,13 @@
 {
-  "family": "example",
-  "about": "Example family: books.toscrape.com (a public site made for scraping practice). Copy this repo and change it.",
-  "setup": ["pip install -r requirements.txt"],
+  "family": "govt-jobs",
+  "about": "Government job vacancies in India. The notices of about 1,260 official sites (ministries, districts, institutes, recruitment boards)",
+  "setup": [
+    "pip install -r requirements.txt"
+  ],
   "tasks": {
-    "crawl": ["python", "crawl.py"]
+    "crawl": [
+      "python",
+      "crawl.py"
+    ]
   }
 }
