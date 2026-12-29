@@ -139,7 +139,7 @@ def test_sources_and_queue():
     assert {i["payload"]["host"] for i in items} == set(hosts)
     first = family.site_items(family.FIRST_BATCH) + family.site_items(family.FIRST_BATCH, proxy=True) + family.site_items(family.FIRST_BATCH, js=True)
     assert {i["payload"]["host"] for i in first} == set(family.FIRST_BATCH)
-    assert all(len(b) == 10 for b in family.BATCHES) and len({h for b in family.BATCHES for h in b}) == 100
+    assert all(len(b) == 10 for b in family.BATCHES) and len({h for b in family.BATCHES for h in b}) == family.ACTIVE * 10
 
 
 def test_scripts_and_notice_date():
